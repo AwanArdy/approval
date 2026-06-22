@@ -1,12 +1,14 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 
-export type DocumentStatus = "pending" | "approved" | "revision";
+export type DocumentStatus = "pending" | "revision" | "stored";
 
 export interface Document {
   id: string;
   title: string;
   description: string;
   fileName: string;
+  fileType?: string;
+  fileDataUrl?: string;
   userId: string;
   userName: string;
   status: DocumentStatus;
@@ -41,11 +43,11 @@ const DEMO_DOCUMENTS: Document[] = [
   {
     id: "1003",
     title: "Rencana Anggaran 2026",
-    description: "Dokumen anggaran yang sudah disetujui untuk kuartal berikutnya.",
+    description: "Dokumen anggaran yang sudah masuk penyimpanan untuk kuartal berikutnya.",
     fileName: "rencana-anggaran.xlsx",
     userId: "1",
     userName: "John Doe",
-    status: "approved",
+    status: "stored",
     submittedAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 7),
     reviewedAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 6),
   },
@@ -64,10 +66,12 @@ const DEMO_DOCUMENTS: Document[] = [
 interface DocumentContextType {
   documents: Document[];
   addDocument: (doc: Omit<Document, "id" | "submittedAt" | "status">) => void;
+  updateDocument: (id: string, updates: Partial<Omit<Document, "id" | "userId" | "userName" | "submittedAt" | "status">>) => void;
+  deleteDocument: (id: string) => void;
   updateDocumentStatus: (id: string, status: DocumentStatus, reviewNote?: string) => void;
   getUserDocuments: (userId: string) => Document[];
   getPendingDocuments: () => Document[];
-  getApprovedDocuments: () => Document[];
+  getStoredDocuments: () => Document[];
   seedDemoDocuments: () => void;
 }
 
@@ -109,6 +113,26 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     setDocuments((prev) => [newDoc, ...prev]);
   };
 
+  const updateDocument = (
+    id: string,
+    updates: Partial<Omit<Document, "id" | "userId" | "userName" | "submittedAt" | "status">>
+  ) => {
+    setDocuments((prev) =>
+      prev.map((doc) =>
+        doc.id === id
+          ? {
+              ...doc,
+              ...updates,
+            }
+          : doc
+      )
+    );
+  };
+
+  const deleteDocument = (id: string) => {
+    setDocuments((prev) => prev.filter((doc) => doc.id !== id));
+  };
+
   const updateDocumentStatus = (id: string, status: DocumentStatus, reviewNote?: string) => {
     setDocuments((prev) =>
       prev.map((doc) =>
@@ -137,8 +161,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     return documents.filter((doc) => doc.status === "pending");
   };
 
-  const getApprovedDocuments = () => {
-    return documents.filter((doc) => doc.status === "approved");
+  const getStoredDocuments = () => {
+    return documents.filter((doc) => doc.status === "stored");
   };
 
   return (
@@ -146,10 +170,12 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       value={{
         documents,
         addDocument,
+        updateDocument,
+        deleteDocument,
         updateDocumentStatus,
         getUserDocuments,
         getPendingDocuments,
-        getApprovedDocuments,
+        getStoredDocuments,
         seedDemoDocuments,
       }}
     >

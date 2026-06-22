@@ -1,14 +1,14 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { AuthProvider, useAuth } from "../contexts/AuthContext";
-import { DocumentProvider, useDocuments } from "../contexts/DocumentContext";
+import { DocumentProvider, useDocuments, Document } from "../contexts/DocumentContext";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
 import { Badge } from "../components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Separator } from "../components/ui/separator";
 import { FileText, LogOut, Upload, Clock, CheckCircle, AlertCircle, Menu, X } from "lucide-react";
 import { toast } from "sonner";
@@ -17,16 +17,96 @@ import { id } from "date-fns/locale";
 
 function UserDashboardContent() {
   const { user, logout, isLoading } = useAuth();
-  const { addDocument, getUserDocuments } = useDocuments();
+  const { addDocument, updateDocument, deleteDocument, getUserDocuments } = useDocuments();
   const navigate = useNavigate();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [selectedDocForView, setSelectedDocForView] = useState<Document | null>(null);
+  const [editingDoc, setEditingDoc] = useState<Document | null>(null);
   
   const [formData, setFormData] = useState({
     title: "",
     description: "",
     fileName: "",
+    fileType: "",
+    fileDataUrl: "",
   });
+
+  const resetForm = () => {
+    setEditingDoc(null);
+    setFormData({ title: "", description: "", fileName: "", fileType: "", fileDataUrl: "" });
+  };
+
+  const handleOpenNewDocument = () => {
+    resetForm();
+    setIsDialogOpen(true);
+  };
+
+  const handleEditDocument = (doc: Document) => {
+    setEditingDoc(doc);
+    setFormData({
+      title: doc.title,
+      description: doc.description,
+      fileName: doc.fileName,
+      fileType: doc.fileType || "",
+      fileDataUrl: doc.fileDataUrl || "",
+    });
+    setIsDialogOpen(true);
+  };
+
+  const handleDeleteDocument = (id: string) => {
+    deleteDocument(id);
+    toast.success("Dokumen berhasil dihapus.");
+  };
+
+  const handleViewDocument = (doc: Document) => {
+    setSelectedDocForView(doc);
+  };
+
+  const closeViewModal = () => setSelectedDocForView(null);
+
+  const decodeTextDataUrl = (dataUrl: string) => {
+    const parts = dataUrl.split(",");
+    if (parts.length < 2) return "";
+    const [, data] = parts;
+    return dataUrl.startsWith("data:text") ? decodeURIComponent(data) : atob(data);
+  };
+
+  const renderFilePreview = (doc: Document) => {
+    if (!doc.fileDataUrl) {
+      return (
+        <div className="rounded-lg border border-muted p-4">
+          <p className="font-medium">Preview tidak tersedia.</p>
+          <p className="text-sm text-muted-foreground">Dokumen hanya dapat dilihat berdasarkan metadata.</p>
+        </div>
+      );
+    }
+
+    if (doc.fileType?.includes("pdf")) {
+      return (
+        <iframe
+          src={doc.fileDataUrl}
+          className="w-full min-h-[420px] rounded-lg border"
+          title="Preview Dokumen"
+        />
+      );
+    }
+
+    if (doc.fileType?.startsWith("text")) {
+      return (
+        <pre className="max-h-[420px] overflow-y-auto rounded-lg border border-muted p-4 text-sm whitespace-pre-wrap bg-slate-50">
+          {decodeTextDataUrl(doc.fileDataUrl)}
+        </pre>
+      );
+    }
+
+    return (
+      <div className="rounded-lg border border-muted p-4">
+        <p className="font-medium">Preview terbatas.</p>
+        <p className="text-sm text-muted-foreground">Tipe file {doc.fileType ?? "tidak terdeteksi"} belum didukung untuk preview.</p>
+      </div>
+    );
+  };
 
   useEffect(() => {
     if (!isLoading && (!user || user.role !== "user")) {
@@ -38,21 +118,32 @@ function UserDashboardContent() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!formData.title || !formData.description || !formData.fileName) {
       toast.error("Semua field harus diisi!");
       return;
     }
 
     if (user) {
-      addDocument({
-        ...formData,
-        userId: user.id,
-        userName: user.name,
-      });
+      if (editingDoc) {
+        updateDocument(editingDoc.id, {
+          title: formData.title,
+          description: formData.description,
+          fileName: formData.fileName,
+          fileType: formData.fileType,
+          fileDataUrl: formData.fileDataUrl,
+        });
+        toast.success("Dokumen berhasil diperbarui!");
+      } else {
+        addDocument({
+          ...formData,
+          userId: user.id,
+          userName: user.name,
+        });
+        toast.success("Dokumen berhasil dikirim!");
+      }
 
-      toast.success("Dokumen berhasil dikirim!");
-      setFormData({ title: "", description: "", fileName: "" });
+      resetForm();
       setIsDialogOpen(false);
     }
   };
@@ -66,8 +157,8 @@ function UserDashboardContent() {
     switch (status) {
       case "pending":
         return <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-300"><Clock className="size-3 mr-1" /> Pending</Badge>;
-      case "approved":
-        return <Badge variant="outline" className="bg-green-50 text-green-700 border-green-300"><CheckCircle className="size-3 mr-1" /> Disetujui</Badge>;
+      case "stored":
+        return <Badge variant="outline" className="bg-green-50 text-green-700 border-green-300"><CheckCircle className="size-3 mr-1" /> Disimpan</Badge>;
       case "revision":
         return <Badge variant="outline" className="bg-red-50 text-red-700 border-red-300"><AlertCircle className="size-3 mr-1" /> Revisi</Badge>;
       default:
@@ -78,7 +169,7 @@ function UserDashboardContent() {
   const stats = {
     total: userDocuments.length,
     pending: userDocuments.filter(d => d.status === "pending").length,
-    approved: userDocuments.filter(d => d.status === "approved").length,
+    stored: userDocuments.filter(d => d.status === "stored").length,
     revision: userDocuments.filter(d => d.status === "revision").length,
   };
 
@@ -101,12 +192,10 @@ function UserDashboardContent() {
             </div>
             <div className="flex items-center gap-2">
               <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-                <DialogTrigger asChild>
-                  <Button className="hidden sm:flex">
-                    <Upload className="size-4 mr-2" />
-                    Kirim Dokumen
-                  </Button>
-                </DialogTrigger>
+                <Button className="hidden sm:flex" onClick={handleOpenNewDocument}>
+                  <Upload className="size-4 mr-2" />
+                  Kirim Dokumen
+                </Button>
                 <DialogContent className="max-w-md">
                   <DialogHeader>
                     <DialogTitle>Kirim Dokumen Baru</DialogTitle>
@@ -135,13 +224,37 @@ function UserDashboardContent() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="fileName">Nama File</Label>
+                      <Label htmlFor="fileName">Pilih File</Label>
                       <Input
                         id="fileName"
-                        placeholder="contoh: proposal.pdf"
-                        value={formData.fileName}
-                        onChange={(e) => setFormData({ ...formData, fileName: e.target.value })}
+                        type="file"
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              setFormData({
+                                ...formData,
+                                fileName: file.name,
+                                fileType: file.type,
+                                fileDataUrl: reader.result as string,
+                              });
+                            };
+                            reader.readAsDataURL(file);
+                          } else {
+                            setFormData({
+                              ...formData,
+                              fileName: "",
+                              fileType: "",
+                              fileDataUrl: "",
+                            });
+                          }
+                        }}
                       />
+                      {formData.fileName && (
+                        <p className="text-sm text-muted-foreground">File dipilih: {formData.fileName}</p>
+                      )}
                     </div>
                     <div className="flex gap-2 justify-end pt-4">
                       <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
@@ -168,7 +281,7 @@ function UserDashboardContent() {
         {/* Mobile Menu */}
         {mobileMenuOpen && (
           <div className="sm:hidden border-t bg-white p-4 space-y-2">
-            <Button className="w-full" onClick={() => { setIsDialogOpen(true); setMobileMenuOpen(false); }}>
+            <Button className="w-full" onClick={() => { handleOpenNewDocument(); setMobileMenuOpen(false); }}>
               <Upload className="size-4 mr-2" />
               Kirim Dokumen
             </Button>
@@ -198,8 +311,8 @@ function UserDashboardContent() {
           </Card>
           <Card>
             <CardHeader className="pb-3">
-              <CardDescription>Disetujui</CardDescription>
-              <CardTitle className="text-3xl text-green-600">{stats.approved}</CardTitle>
+              <CardDescription>Penyimpanan</CardDescription>
+              <CardTitle className="text-3xl text-green-600">{stats.stored}</CardTitle>
             </CardHeader>
           </Card>
           <Card>
@@ -221,7 +334,7 @@ function UserDashboardContent() {
               <div className="text-center py-12">
                 <FileText className="size-12 text-muted-foreground mx-auto mb-4" />
                 <p className="text-muted-foreground mb-4">Anda belum mengirim dokumen apapun</p>
-                <Button onClick={() => setIsDialogOpen(true)}>
+                <Button onClick={handleOpenNewDocument}>
                   <Upload className="size-4 mr-2" />
                   Kirim Dokumen Pertama
                 </Button>
@@ -256,7 +369,16 @@ function UserDashboardContent() {
                           </>
                         )}
                       </div>
-                      <div className="flex sm:flex-col items-center sm:items-end gap-2">
+                      <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                        <Button size="sm" variant="outline" onClick={() => handleViewDocument(doc)}>
+                          Lihat
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => handleEditDocument(doc)}>
+                          Edit
+                        </Button>
+                        <Button size="sm" variant="ghost" className="text-red-600 border border-red-200 hover:bg-red-50" onClick={() => handleDeleteDocument(doc.id)}>
+                          Hapus
+                        </Button>
                         {getStatusBadge(doc.status)}
                       </div>
                     </div>
@@ -267,6 +389,34 @@ function UserDashboardContent() {
           </CardContent>
         </Card>
       </main>
+
+      {selectedDocForView && (
+        <Dialog open onOpenChange={closeViewModal}>
+          <DialogContent className="max-w-4xl">
+            <DialogHeader>
+              <DialogTitle>Lihat Dokumen</DialogTitle>
+              <DialogDescription>
+                Melihat metadata dan preview dokumen tanpa harus mengunduh.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="rounded-lg border border-muted p-4 bg-white">
+                <p className="text-sm text-muted-foreground">Nama file</p>
+                <p className="font-medium">{selectedDocForView.fileName}</p>
+                <p className="text-sm text-muted-foreground mt-2">Judul: {selectedDocForView.title}</p>
+                <p className="text-sm text-muted-foreground">Deskripsi: {selectedDocForView.description}</p>
+                <p className="text-sm text-muted-foreground">Status: {selectedDocForView.status}</p>
+              </div>
+              {renderFilePreview(selectedDocForView)}
+              <div className="flex justify-end">
+                <Button variant="outline" onClick={closeViewModal}>
+                  Tutup
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

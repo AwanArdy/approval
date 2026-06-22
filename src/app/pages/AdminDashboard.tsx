@@ -17,9 +17,10 @@ import { id } from "date-fns/locale";
 
 function AdminDashboardContent() {
   const { user, logout, isLoading } = useAuth();
-  const { getPendingDocuments, getApprovedDocuments, updateDocumentStatus, documents } = useDocuments();
+  const { getPendingDocuments, getStoredDocuments, updateDocumentStatus, documents } = useDocuments();
   const navigate = useNavigate();
   const [selectedDoc, setSelectedDoc] = useState<Document | null>(null);
+  const [selectedDocForView, setSelectedDocForView] = useState<Document | null>(null);
   const [reviewNote, setReviewNote] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [reviewAction, setReviewAction] = useState<"approve" | "revision">("approve");
@@ -32,7 +33,7 @@ function AdminDashboardContent() {
   }, [user, isLoading, navigate]);
 
   const pendingDocs = getPendingDocuments();
-  const approvedDocs = getApprovedDocuments();
+  const storedDocs = getStoredDocuments();
   const revisionDocs = documents.filter(d => d.status === "revision");
 
   const handleReview = (doc: Document, action: "approve" | "revision") => {
@@ -40,6 +41,55 @@ function AdminDashboardContent() {
     setReviewAction(action);
     setReviewNote("");
     setIsDialogOpen(true);
+  };
+
+  const handleViewDocument = (doc: Document) => {
+    setSelectedDocForView(doc);
+  };
+
+  const closeViewModal = () => setSelectedDocForView(null);
+
+  const decodeTextDataUrl = (dataUrl: string) => {
+    const parts = dataUrl.split(",");
+    if (parts.length < 2) return "";
+    const [, data] = parts;
+    return dataUrl.startsWith("data:text") ? decodeURIComponent(data) : atob(data);
+  };
+
+  const renderFilePreview = (doc: Document) => {
+    if (!doc.fileDataUrl) {
+      return (
+        <div className="rounded-lg border border-muted p-4">
+          <p className="font-medium">Preview tidak tersedia.</p>
+          <p className="text-sm text-muted-foreground">Dokumen hanya dapat dilihat berdasarkan metadata.</p>
+        </div>
+      );
+    }
+
+    if (doc.fileType?.includes("pdf")) {
+      return (
+        <iframe
+          src={doc.fileDataUrl}
+          className="w-full min-h-[420px] rounded-lg border"
+          title="Preview Dokumen"
+        />
+      );
+    }
+
+    if (doc.fileType?.startsWith("text")) {
+      return (
+        <pre className="max-h-[420px] overflow-y-auto rounded-lg border border-muted p-4 text-sm whitespace-pre-wrap bg-slate-50">
+          {decodeTextDataUrl(doc.fileDataUrl)}
+        </pre>
+      );
+    }
+
+    return (
+      <div className="rounded-lg border border-muted p-4">
+        <p className="font-medium">Preview terbatas.</p>
+        <p className="text-sm text-muted-foreground">Tipe file {doc.fileType ?? "tidak terdeteksi"} belum didukung untuk preview.</p>
+      </div>
+    );
   };
 
   const handleSubmitReview = () => {
@@ -52,14 +102,14 @@ function AdminDashboardContent() {
 
     updateDocumentStatus(
       selectedDoc.id,
-      reviewAction === "approve" ? "approved" : "revision",
+      reviewAction === "approve" ? "stored" : "revision",
       reviewNote || undefined
     );
 
     toast.success(
       reviewAction === "approve"
-        ? "Dokumen berhasil disetujui!"
-        : "Dokumen dikembalikan untuk revisi"
+        ? "Dokumen berhasil disetujui dan masuk penyimpanan!"
+        : "Dokumen dikembalikan ke user untuk revisi"
     );
 
     setIsDialogOpen(false);
@@ -74,7 +124,7 @@ function AdminDashboardContent() {
 
   const stats = {
     pending: pendingDocs.length,
-    approved: approvedDocs.length,
+    stored: storedDocs.length,
     revision: revisionDocs.length,
     total: documents.length,
   };
@@ -117,28 +167,33 @@ function AdminDashboardContent() {
             </div>
           </div>
         </div>
-        {doc.status === "pending" && (
-          <div className="flex flex-row lg:flex-col gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              className="flex-1 lg:flex-none border-green-300 text-green-700 hover:bg-green-50"
-              onClick={() => handleReview(doc, "approve")}
-            >
-              <CheckCircle className="size-4 mr-2" />
-              Setujui
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="flex-1 lg:flex-none border-red-300 text-red-700 hover:bg-red-50"
-              onClick={() => handleReview(doc, "revision")}
-            >
-              <XCircle className="size-4 mr-2" />
-              Revisi
-            </Button>
-          </div>
-        )}
+        <div className="flex flex-col gap-2 lg:items-end">
+          <Button size="sm" variant="outline" onClick={() => handleViewDocument(doc)}>
+            Lihat
+          </Button>
+          {doc.status === "pending" && (
+            <div className="flex flex-row lg:flex-col gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="flex-1 lg:flex-none border-green-300 text-green-700 hover:bg-green-50"
+                onClick={() => handleReview(doc, "approve")}
+              >
+                <CheckCircle className="size-4 mr-2" />
+                Setujui
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="flex-1 lg:flex-none border-red-300 text-red-700 hover:bg-red-50"
+                onClick={() => handleReview(doc, "revision")}
+              >
+                <XCircle className="size-4 mr-2" />
+                Revisi
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -199,8 +254,8 @@ function AdminDashboardContent() {
           </Card>
           <Card>
             <CardHeader className="pb-3">
-              <CardDescription>Disetujui</CardDescription>
-              <CardTitle className="text-3xl text-green-600">{stats.approved}</CardTitle>
+              <CardDescription>Penyimpanan</CardDescription>
+              <CardTitle className="text-3xl text-green-600">{stats.stored}</CardTitle>
             </CardHeader>
           </Card>
           <Card>
@@ -225,10 +280,10 @@ function AdminDashboardContent() {
                   <span className="hidden sm:inline">Pending</span>
                   <Badge variant="secondary" className="ml-1">{stats.pending}</Badge>
                 </TabsTrigger>
-                <TabsTrigger value="approved" className="gap-2">
+                <TabsTrigger value="stored" className="gap-2">
                   <CheckCircle className="size-4" />
-                  <span className="hidden sm:inline">Disetujui</span>
-                  <Badge variant="secondary" className="ml-1">{stats.approved}</Badge>
+                  <span className="hidden sm:inline">Penyimpanan</span>
+                  <Badge variant="secondary" className="ml-1">{stats.stored}</Badge>
                 </TabsTrigger>
                 <TabsTrigger value="revision" className="gap-2">
                   <XCircle className="size-4" />
@@ -252,15 +307,15 @@ function AdminDashboardContent() {
                 )}
               </TabsContent>
 
-              <TabsContent value="approved" className="mt-6">
-                {approvedDocs.length === 0 ? (
+              <TabsContent value="stored" className="mt-6">
+                {storedDocs.length === 0 ? (
                   <div className="text-center py-12">
                     <Archive className="size-12 text-muted-foreground mx-auto mb-4" />
-                    <p className="text-muted-foreground">Belum ada dokumen yang disetujui</p>
+                    <p className="text-muted-foreground">Belum ada dokumen di penyimpanan</p>
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {approvedDocs.map((doc) => (
+                    {storedDocs.map((doc) => (
                       <DocumentCard key={doc.id} doc={doc} />
                     ))}
                   </div>
@@ -360,8 +415,35 @@ function AdminDashboardContent() {
           )}
         </DialogContent>
       </Dialog>
+
+      {selectedDocForView && (
+        <Dialog open onOpenChange={closeViewModal}>
+          <DialogContent className="max-w-4xl">
+            <DialogHeader>
+              <DialogTitle>Lihat Dokumen</DialogTitle>
+              <DialogDescription>
+                Melihat metadata dan preview dokumen tanpa harus mengunduh.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="rounded-lg border border-muted p-4 bg-white">
+                <p className="text-sm text-muted-foreground">Nama file</p>
+                <p className="font-medium">{selectedDocForView.fileName}</p>
+                <p className="text-sm text-muted-foreground mt-2">Judul: {selectedDocForView.title}</p>
+                <p className="text-sm text-muted-foreground">Deskripsi: {selectedDocForView.description}</p>
+                <p className="text-sm text-muted-foreground">Status: {selectedDocForView.status}</p>
+              </div>
+              {renderFilePreview(selectedDocForView)}
+              <div className="flex justify-end">
+                <Button variant="outline" onClick={closeViewModal}>
+                  Tutup
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
-  );
 }
 
 export default function AdminDashboard() {
