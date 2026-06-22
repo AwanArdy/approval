@@ -444,6 +444,7 @@ function AdminDashboardContent() {
         </Dialog>
       )}
     </div>
+  );
 }
 
 export default function AdminDashboard() {
